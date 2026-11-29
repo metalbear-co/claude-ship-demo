@@ -53,6 +53,43 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, rows[0]);
     }
 
+    // Reserves all items of a cart in one transaction: all or nothing.
+    if (req.method === "POST" && url.pathname === "/stock/reserve") {
+      const { items } = await readJson(req);
+      if (!Array.isArray(items) || items.length === 0) {
+        return send(res, 400, { error: "items required" });
+      }
+      const client = await db.connect();
+      try {
+        await client.query("BEGIN");
+        const reserved = [];
+        for (const { sku, quantity } of items) {
+          if (typeof sku !== "string" || !Number.isInteger(quantity) || quantity < 1) {
+            await client.query("ROLLBACK");
+            return send(res, 400, { error: "each item needs a sku and a positive integer quantity" });
+          }
+          const { rows } = await client.query(
+            `UPDATE stock SET available = available - $2
+              WHERE sku = $1 AND available >= $2
+              RETURNING sku, available`,
+            [sku, quantity],
+          );
+          if (rows.length === 0) {
+            await client.query("ROLLBACK");
+            return send(res, 409, { error: "not enough stock", sku });
+          }
+          reserved.push(rows[0]);
+        }
+        await client.query("COMMIT");
+        return send(res, 200, { reserved });
+      } catch (err) {
+        await client.query("ROLLBACK").catch(() => {});
+        throw err;
+      } finally {
+        client.release();
+      }
+    }
+
     const reserve = url.pathname.match(/^\/stock\/([^/]+)\/reserve$/);
     if (req.method === "POST" && reserve) {
       const sku = decodeURIComponent(reserve[1]);

@@ -48,19 +48,18 @@ async function readJson(req) {
   return raw ? JSON.parse(raw) : {};
 }
 
-// Reserves `quantity` units of each item. The stock service answers 409 when
+// Reserves the whole cart in one call. The stock service reserves all items
+// in one transaction, so a cart is never half reserved. It answers 409 when
 // a SKU does not have enough units.
 async function reserve(items, baggage) {
-  for (const { sku, quantity } of items) {
-    const res = await fetch(`${STOCK_URL}/stock/${encodeURIComponent(sku)}/reserve`, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...(baggage && { baggage }) },
-      body: JSON.stringify({ quantity }),
-    });
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      return { ok: false, status: res.status, error: body.error || `stock answered ${res.status}`, sku };
-    }
+  const res = await fetch(`${STOCK_URL}/stock/reserve`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...(baggage && { baggage }) },
+    body: JSON.stringify({ items }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    return { ok: false, status: res.status, error: body.error || `stock answered ${res.status}`, sku: body.sku };
   }
   return { ok: true };
 }
