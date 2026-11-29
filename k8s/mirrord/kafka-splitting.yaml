@@ -1,0 +1,45 @@
+# Kafka queue splitting for the shipping service. A mirrord session that
+# targets deployment/shipping gets only the "orders" messages that match its
+# filter; the deployed shipping pod gets all other messages.
+#
+# These resources need the mirrord operator with operator.kafkaSplitting on.
+apiVersion: mirrord.metalbear.co/v1
+kind: MirrordPropertyList
+metadata:
+  name: kafka-connection
+  namespace: shop
+spec:
+  properties:
+    - name: bootstrap.servers
+      value: kafka.shop.svc.cluster.local:9092
+    - name: security.protocol
+      value: PLAINTEXT
+    # The topics are single-replica.
+    - name: acks
+      value: "1"
+    # KafkaJS uses its own partition-assignment protocol, so the split uses a
+    # temporary consumer group.
+    - name: mirrord.temporary_group_id
+      value: "true"
+---
+apiVersion: queues.mirrord.metalbear.co/v1
+kind: MirrordSplitConfig
+metadata:
+  name: shipping-split
+  namespace: shop
+spec:
+  targetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: shipping
+  queues:
+    - id: orders
+      kind: kafka
+      clientConfig: kafka-connection
+      appConfig:
+        topic:
+          - env: ORDERS_TOPIC
+            containerNames: [shipping]
+        groupId:
+          - env: KAFKA_GROUP_ID
+            containerNames: [shipping]

@@ -1,0 +1,38 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shipping
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: shipping
+  template:
+    metadata:
+      labels:
+        app: shipping
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: shipping
+          image: us-central1-docker.pkg.dev/claude-ship-demo-1129/demo/shipping:latest
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres
+                  key: password
+            - name: DATABASE_URL
+              value: postgres://demo:$(POSTGRES_PASSWORD)@postgres:5432/demo
+            - name: KAFKA_BROKERS
+              value: kafka:9092
+            - name: ORDERS_TOPIC
+              value: orders
+            - name: KAFKA_GROUP_ID
+              value: shipping
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080

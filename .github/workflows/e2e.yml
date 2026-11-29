@@ -1,0 +1,87 @@
+# E2E check for pull requests. It runs the pull request's orders and shipping
+# services on the runner with `mirrord up`, attached to the demo cluster, and
+# places a real order through the deployed public endpoint. The order goes
+# through the deployed stock service, Postgres and Kafka.
+#
+# Each run uses its own session key, so runs of different pull requests do
+# not see each other's requests or messages.
+name: E2E
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  e2e:
+    name: E2E (mirrord up)
+    runs-on: ubuntu-latest
+    # Forks get no cloud credentials.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    timeout-minutes: 15
+    env:
+      SESSION_KEY: pr-${{ github.event.pull_request.number }}-${{ github.run_id }}-${{ github.run_attempt }}
+      MIRRORD_UP_LOG: /tmp/mirrord-up.log
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install the service dependencies
+        run: |
+          npm ci --prefix services/orders
+          npm ci --prefix services/shipping
+
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/get-gke-credentials@v2
+        with:
+          cluster_name: ${{ vars.GKE_CLUSTER }}
+          location: ${{ vars.GKE_LOCATION }}
+          project_id: ${{ vars.GCP_PROJECT }}
+
+      - uses: metalbear-co/setup-mirrord@v1
+        with:
+          version: 3.288.0
+
+      - name: Start orders and shipping with mirrord up
+        env:
+          MIRRORD_CI_API_KEY: ${{ secrets.MIRRORD_CI_API_KEY }}
+        run: |
+          setsid nohup mirrord up -f .mirrord/mirrord-up.yaml --key "$SESSION_KEY" > "$MIRRORD_UP_LOG" 2>&1 &
+          echo $! > /tmp/mirrord-up.pid
+          # Both services print a line when they are ready.
+          for i in $(seq 1 90); do
+            if grep -q "orders listening" "$MIRRORD_UP_LOG" && grep -q "shipping consumes" "$MIRRORD_UP_LOG"; then
+              echo "both services are ready"; exit 0
+            fi
+            if ! kill -0 "$(cat /tmp/mirrord-up.pid)" 2>/dev/null; then
+              echo "mirrord up stopped before the services were ready"; cat "$MIRRORD_UP_LOG"; exit 1
+            fi
+            sleep 2
+          done
+          echo "the services were not ready after 180 seconds"; cat "$MIRRORD_UP_LOG"; exit 1
+
+      - name: Place an order and wait until it ships
+        run: |
+          ORDERS_URL="http://$(kubectl -n shop get service orders -o jsonpath='{.status.loadBalancer.ingress[0].ip}')"
+          ORDERS_URL="$ORDERS_URL" node test/e2e.mjs
+
+      - name: Show the output of mirrord up and the services
+        if: always()
+        run: cat "$MIRRORD_UP_LOG" || true
+
+      - name: Stop mirrord up
+        if: always()
+        run: |
+          if [ -f /tmp/mirrord-up.pid ]; then
+            kill -TERM -- "-$(cat /tmp/mirrord-up.pid)" 2>/dev/null || true
+          fi

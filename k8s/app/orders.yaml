@@ -1,0 +1,50 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orders
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: orders
+  template:
+    metadata:
+      labels:
+        app: orders
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: orders
+          image: us-central1-docker.pkg.dev/claude-ship-demo-1129/demo/orders:latest
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres
+                  key: password
+            - name: DATABASE_URL
+              value: postgres://demo:$(POSTGRES_PASSWORD)@postgres:5432/demo
+            - name: KAFKA_BROKERS
+              value: kafka:9092
+            - name: ORDERS_TOPIC
+              value: orders
+            - name: STOCK_URL
+              value: http://stock
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: orders
+spec:
+  type: LoadBalancer
+  selector:
+    app: orders
+  ports:
+    - port: 80
+      targetPort: 8080

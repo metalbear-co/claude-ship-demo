@@ -1,0 +1,56 @@
+# Builds the three service images and deploys main to the demo cluster.
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  REGISTRY: us-central1-docker.pkg.dev/${{ vars.GCP_PROJECT }}/demo
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Build and push the images
+        run: |
+          gcloud auth configure-docker us-central1-docker.pkg.dev --quiet
+          for svc in orders stock shipping; do
+            docker build -t "$REGISTRY/$svc:$GITHUB_SHA" -t "$REGISTRY/$svc:latest" "services/$svc"
+            docker push --all-tags "$REGISTRY/$svc"
+          done
+
+      - uses: google-github-actions/get-gke-credentials@v2
+        with:
+          cluster_name: ${{ vars.GKE_CLUSTER }}
+          location: ${{ vars.GKE_LOCATION }}
+          project_id: ${{ vars.GCP_PROJECT }}
+
+      - name: Apply the manifests
+        run: |
+          kubectl apply -k k8s/app
+          kubectl apply -f k8s/mirrord
+          for svc in orders stock shipping; do
+            kubectl -n shop set image "deployment/$svc" "$svc=$REGISTRY/$svc:$GITHUB_SHA"
+          done
+          for svc in orders stock shipping; do
+            kubectl -n shop rollout status "deployment/$svc" --timeout=180s
+          done
