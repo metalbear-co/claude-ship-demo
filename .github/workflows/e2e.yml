@@ -10,6 +10,7 @@ name: E2E
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -20,10 +21,10 @@ jobs:
     name: E2E (mirrord up)
     runs-on: ubuntu-latest
     # Forks get no cloud credentials.
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     timeout-minutes: 15
     env:
-      SESSION_KEY: pr-${{ github.event.pull_request.number }}-${{ github.run_id }}-${{ github.run_attempt }}
+      SESSION_KEY: ci-${{ github.run_id }}-${{ github.run_attempt }}
       MIRRORD_UP_LOG: /tmp/mirrord-up.log
     steps:
       - uses: actions/checkout@v4
@@ -74,6 +75,16 @@ jobs:
         run: |
           ORDERS_URL="http://$(kubectl -n shop get service orders -o jsonpath='{.status.loadBalancer.ingress[0].ip}')"
           ORDERS_URL="$ORDERS_URL" node test/e2e.mjs
+
+      # The deployed pods would also pass the test. This step makes sure the
+      # pull request's code handled the order: the local orders took the
+      # request, and the local shipping got the Kafka message.
+      - name: Check that the pull request's services handled the order
+        run: |
+          grep -E "^orders: placed orders .*mirrord-session=$SESSION_KEY" "$MIRRORD_UP_LOG" \
+            || { echo "The local orders did not get the request."; exit 1; }
+          grep -E "^shipping: shipped order .*mirrord-session=$SESSION_KEY" "$MIRRORD_UP_LOG" \
+            || { echo "The local shipping did not get the Kafka message."; exit 1; }
 
       - name: Show the output of mirrord up and the services
         if: always()

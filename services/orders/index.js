@@ -100,6 +100,7 @@ async function createOrder(req, res) {
     })),
   });
 
+  console.log(`placed orders ${ids.join(", ")} (baggage=${baggage ?? "none"})`);
   send(res, 201, { orderIds: ids });
 }
 
