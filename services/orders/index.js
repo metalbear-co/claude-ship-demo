@@ -51,15 +51,34 @@ async function readJson(req) {
 // Reserves the whole cart in one call. The stock service reserves all items
 // in one transaction, so a cart is never half reserved. It answers 409 when
 // a SKU does not have enough units.
+//
+// `stock` deploys separately, so an older `stock` may not have the cart
+// endpoint yet. It then answers 404 "not found" (an unrouted path), and we
+// reserve one item at a time, as before.
 async function reserve(items, baggage) {
   const res = await fetch(`${STOCK_URL}/stock/reserve`, {
     method: "POST",
     headers: { "content-type": "application/json", ...(baggage && { baggage }) },
     body: JSON.stringify({ items }),
   });
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    return { ok: false, status: res.status, error: body.error || `stock answered ${res.status}`, sku: body.sku };
+  if (res.ok) return { ok: true };
+  const body = await res.json().catch(() => ({}));
+  if (res.status === 404 && body.error === "not found") return reserveEach(items, baggage);
+  return { ok: false, status: res.status, error: body.error || `stock answered ${res.status}`, sku: body.sku };
+}
+
+// Reserves `quantity` units of each item with one call for each item.
+async function reserveEach(items, baggage) {
+  for (const { sku, quantity } of items) {
+    const res = await fetch(`${STOCK_URL}/stock/${encodeURIComponent(sku)}/reserve`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...(baggage && { baggage }) },
+      body: JSON.stringify({ quantity }),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      return { ok: false, status: res.status, error: body.error || `stock answered ${res.status}`, sku };
+    }
   }
   return { ok: true };
 }

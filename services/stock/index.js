@@ -59,15 +59,31 @@ const server = http.createServer(async (req, res) => {
       if (!Array.isArray(items) || items.length === 0) {
         return send(res, 400, { error: "items required" });
       }
+      for (const item of items) {
+        if (
+          !item ||
+          typeof item.sku !== "string" ||
+          !Number.isInteger(item.quantity) ||
+          item.quantity < 1
+        ) {
+          return send(res, 400, { error: "each item needs a sku and a positive integer quantity" });
+        }
+      }
+      // Lock the rows in one fixed order, so two carts with the same SKUs in
+      // a different order cannot wait on each other and deadlock.
+      const ordered = [...items].sort((x, y) => (x.sku < y.sku ? -1 : x.sku > y.sku ? 1 : 0));
       const client = await db.connect();
+      // A checked-out client has no pool error listener; without this, a
+      // dropped connection would crash the process.
+      let clientError;
+      const onClientError = (err) => {
+        clientError = err;
+      };
+      client.on("error", onClientError);
       try {
         await client.query("BEGIN");
         const reserved = [];
-        for (const { sku, quantity } of items) {
-          if (typeof sku !== "string" || !Number.isInteger(quantity) || quantity < 1) {
-            await client.query("ROLLBACK");
-            return send(res, 400, { error: "each item needs a sku and a positive integer quantity" });
-          }
+        for (const { sku, quantity } of ordered) {
           const { rows } = await client.query(
             `UPDATE stock SET available = available - $2
               WHERE sku = $1 AND available >= $2
@@ -75,18 +91,24 @@ const server = http.createServer(async (req, res) => {
             [sku, quantity],
           );
           if (rows.length === 0) {
+            const known = await client.query("SELECT 1 FROM stock WHERE sku = $1", [sku]);
             await client.query("ROLLBACK");
-            return send(res, 409, { error: "not enough stock", sku });
+            return known.rows.length === 0
+              ? send(res, 404, { error: "unknown sku", sku })
+              : send(res, 409, { error: "not enough stock", sku });
           }
           reserved.push(rows[0]);
         }
         await client.query("COMMIT");
         return send(res, 200, { reserved });
       } catch (err) {
+        clientError = clientError || err;
         await client.query("ROLLBACK").catch(() => {});
         throw err;
       } finally {
-        client.release();
+        client.removeListener("error", onClientError);
+        // Passing an error makes the pool discard a broken client.
+        client.release(clientError);
       }
     }
 
