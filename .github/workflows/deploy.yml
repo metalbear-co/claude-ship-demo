@@ -1,6 +1,10 @@
 # Deploys main to the staging cluster. The kustomization at the repository
 # root puts the code of each service in a ConfigMap, so there is no image to
 # build: a change to a service makes a new ConfigMap and a rollout.
+#
+# The deploy does not apply k8s/mirrord or k8s/ci. Apply them by hand (see
+# the README): they need permissions on cluster-wide resources that the
+# service account github-ci does not have.
 name: Deploy
 
 on:

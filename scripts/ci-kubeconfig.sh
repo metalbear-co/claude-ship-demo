@@ -7,8 +7,15 @@
 set -euo pipefail
 
 SERVER=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')
-CA=$(kubectl -n shop get secret github-ci-token -o jsonpath='{.data.ca\.crt}')
-TOKEN=$(kubectl -n shop get secret github-ci-token -o jsonpath='{.data.token}' | base64 -d)
+
+# Kubernetes fills the token Secret some seconds after it is made.
+for i in $(seq 1 30); do
+  CA=$(kubectl -n shop get secret github-ci-token -o jsonpath='{.data.ca\.crt}')
+  TOKEN=$(kubectl -n shop get secret github-ci-token -o jsonpath='{.data.token}' | base64 -d)
+  if [ -n "$CA" ] && [ -n "$TOKEN" ]; then break; fi
+  if [ "$i" -eq 30 ]; then echo "The Secret github-ci-token has no token." >&2; exit 1; fi
+  sleep 1
+done
 
 cat <<KUBECONFIG | base64 | tr -d '\n'
 apiVersion: v1
