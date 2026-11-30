@@ -1,4 +1,10 @@
-# Builds the three service images and deploys main to the demo cluster.
+# Deploys main to the staging cluster. The kustomization at the repository
+# root puts the code of each service in a ConfigMap, so there is no image to
+# build: a change to a service makes a new ConfigMap and a rollout.
+#
+# The deploy does not apply k8s/mirrord or k8s/ci. Apply them by hand (see
+# the README): they need permissions on cluster-wide resources that the
+# service account github-ci does not have.
 name: Deploy
 
 on:
@@ -8,14 +14,10 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 concurrency:
   group: deploy
   cancel-in-progress: false
-
-env:
-  REGISTRY: us-central1-docker.pkg.dev/${{ vars.GCP_PROJECT }}/demo
 
 jobs:
   deploy:
@@ -23,34 +25,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
-          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
-
-      - uses: google-github-actions/setup-gcloud@v2
-
-      - name: Build and push the images
+      - name: Configure cluster access
+        env:
+          KUBECONFIG_DATA: ${{ secrets.KUBECONFIG_DATA }}
         run: |
-          gcloud auth configure-docker us-central1-docker.pkg.dev --quiet
-          for svc in orders stock shipping; do
-            docker build -t "$REGISTRY/$svc:$GITHUB_SHA" -t "$REGISTRY/$svc:latest" "services/$svc"
-            docker push --all-tags "$REGISTRY/$svc"
-          done
-
-      - uses: google-github-actions/get-gke-credentials@v2
-        with:
-          cluster_name: ${{ vars.GKE_CLUSTER }}
-          location: ${{ vars.GKE_LOCATION }}
-          project_id: ${{ vars.GCP_PROJECT }}
+          echo "$KUBECONFIG_DATA" | base64 -d > "$RUNNER_TEMP/kubeconfig"
+          echo "KUBECONFIG=$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
 
       - name: Apply the manifests
         run: |
-          kubectl apply -k k8s/app
-          kubectl apply -f k8s/mirrord
+          kubectl apply -k .
           for svc in orders stock shipping; do
-            kubectl -n shop set image "deployment/$svc" "$svc=$REGISTRY/$svc:$GITHUB_SHA"
-          done
-          for svc in orders stock shipping; do
-            kubectl -n shop rollout status "deployment/$svc" --timeout=180s
+            kubectl -n shop rollout status "deployment/$svc" --timeout=300s
           done
