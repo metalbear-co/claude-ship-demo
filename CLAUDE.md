@@ -1,6 +1,6 @@
 # claude-ship-demo
 
-A small shop: three Node.js services in `services/`, deployed to a GKE
+A small shop: three Node.js services in `services/`, deployed to the staging
 cluster from `main` by `.github/workflows/deploy.yml`.
 
 - `orders` takes an order, reserves the stock in `stock` over HTTP, saves the
@@ -28,7 +28,8 @@ and the services" for the service logs.
 
 ## Rules
 
-- Do not change `k8s/`, `.github/` or `.mirrord/` to make the check pass.
+- Do not change `k8s/`, `kustomization.yaml`, `.github/` or `.mirrord/` to make
+  the check pass.
   Fix the service code.
 - A change to the `stock` API must stay compatible with the deployed
   `orders`, because `stock` deploys separately.

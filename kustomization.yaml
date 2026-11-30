@@ -1,0 +1,28 @@
+# Deploys the shop to the namespace "shop": kubectl apply -k .
+# The services run on node:22-alpine with their code from a ConfigMap, so
+# the deployment works on any cluster and needs no image registry.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: shop
+resources:
+  - k8s/app/postgres.yaml
+  - k8s/app/kafka.yaml
+  - k8s/app/stock.yaml
+  - k8s/app/orders.yaml
+  - k8s/app/shipping.yaml
+configMapGenerator:
+  - name: orders-src
+    files:
+      - services/orders/index.js
+      - services/orders/package.json
+      - services/orders/package-lock.json
+  - name: stock-src
+    files:
+      - services/stock/index.js
+      - services/stock/package.json
+      - services/stock/package-lock.json
+  - name: shipping-src
+    files:
+      - services/shipping/index.js
+      - services/shipping/package.json
+      - services/shipping/package-lock.json

@@ -13,9 +13,37 @@ spec:
         app: orders
     spec:
       enableServiceLinks: false
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      # The code comes from the ConfigMap orders-src, which the kustomization at
+      # the repository root makes from services/orders. The init container
+      # installs the dependencies, so the deployment needs no image registry.
+      volumes:
+        - name: src
+          configMap:
+            name: orders-src
+        - name: app
+          emptyDir: {}
+      initContainers:
+        - name: install
+          image: node:22-alpine
+          workingDir: /app
+          command: ["sh", "-c", "cp /src/* /app/ && npm ci --omit=dev --no-audit --no-fund"]
+          volumeMounts:
+            - name: src
+              mountPath: /src
+            - name: app
+              mountPath: /app
       containers:
         - name: orders
-          image: us-central1-docker.pkg.dev/claude-ship-demo-1129/demo/orders:latest
+          image: node:22-alpine
+          workingDir: /app
+          command: ["node", "index.js"]
+          volumeMounts:
+            - name: app
+              mountPath: /app
           env:
             - name: POSTGRES_PASSWORD
               valueFrom:
@@ -42,7 +70,7 @@ kind: Service
 metadata:
   name: orders
 spec:
-  type: LoadBalancer
+  type: ClusterIP
   selector:
     app: orders
   ports:

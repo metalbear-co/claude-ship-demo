@@ -1,0 +1,47 @@
+# The identity of the GitHub workflows. It can deploy the shop in the
+# namespace "shop" and start mirrord sessions for CI. Apply it once:
+#   kubectl apply -f k8s/ci/github-ci.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: github-ci
+  namespace: shop
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: github-ci-token
+  namespace: shop
+  annotations:
+    kubernetes.io/service-account.name: github-ci
+type: kubernetes.io/service-account-token
+---
+# Deploy the shop, target its deployments, and forward a port to orders.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: github-ci-edit
+  namespace: shop
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: edit
+subjects:
+  - kind: ServiceAccount
+    name: github-ci
+    namespace: shop
+---
+# Start mirrord sessions with a CI API key. The mirrord Operator makes this
+# ClusterRole.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: github-ci-mirrord-operator-ci
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: mirrord-operator-ci
+subjects:
+  - kind: ServiceAccount
+    name: github-ci
+    namespace: shop
