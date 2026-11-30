@@ -19,7 +19,7 @@ jobs:
   e2e:
     name: E2E (mirrord up)
     runs-on: ubuntu-latest
-    # Forks get no cloud credentials.
+    # Forks get no staging credentials.
     if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     timeout-minutes: 15
     env:
@@ -78,13 +78,16 @@ jobs:
 
       # The deployed pods would also pass the test. This step makes sure the
       # pull request's code handled the order: the local orders took the
-      # request, and the local shipping got the Kafka message.
+      # request, and the local shipping got the Kafka message. The services
+      # can write their log lines a moment after the test ends.
       - name: Check that the pull request's services handled the order
         run: |
-          grep -E "^orders: placed orders .*mirrord-session=$SESSION_KEY" "$MIRRORD_UP_LOG" \
-            || { echo "The local orders did not get the request."; exit 1; }
-          grep -E "^shipping: shipped order .*mirrord-session=$SESSION_KEY" "$MIRRORD_UP_LOG" \
-            || { echo "The local shipping did not get the Kafka message."; exit 1; }
+          for i in $(seq 1 15); do
+            if grep -qE "^orders: placed orders .*mirrord-session=$SESSION_KEY" "$MIRRORD_UP_LOG" \
+              && grep -qE "^shipping: shipped order .*mirrord-session=$SESSION_KEY" "$MIRRORD_UP_LOG"; then exit 0; fi
+            sleep 2
+          done
+          echo "The pull request's orders or shipping did not handle the order."; exit 1
 
       - name: Show the output of mirrord up and the services
         if: always()
