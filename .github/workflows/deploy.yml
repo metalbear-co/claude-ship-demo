@@ -1,4 +1,4 @@
-# Deploys main to the staging cluster. The kustomization at the repository
+# Deploys the shop to the staging cluster. The kustomization at the repository
 # root puts the code of each service in a ConfigMap, so there is no image to
 # build: a change to a service makes a new ConfigMap and a rollout.
 #
@@ -7,9 +7,10 @@
 # service account github-ci does not have.
 name: Deploy
 
+# Run it from the Actions tab. To deploy each push to main, add:
+#   push:
+#     branches: [main]
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:

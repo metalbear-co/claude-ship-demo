@@ -1,7 +1,7 @@
 # claude-ship-demo
 
 A small shop: three Node.js services in `services/`, deployed to the staging
-cluster from `main` by `.github/workflows/deploy.yml`.
+cluster by `.github/workflows/deploy.yml`.
 
 - `orders` takes an order, reserves the stock in `stock` over HTTP, saves the
   order in Postgres, and publishes an event to the Kafka topic `orders`.
