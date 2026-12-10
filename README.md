@@ -36,7 +36,7 @@ in the cluster.
 | `.mirrord/mirrord-up.yaml` | The services that the check runs from the pull request. |
 | `test/e2e.mjs` | The test: place an order, and wait until it ships. |
 | `.github/workflows/e2e.yml` | The check. |
-| `.github/workflows/deploy.yml` | Deploys `main` to the cluster. |
+| `.github/workflows/deploy.yml` | Deploys the shop to the cluster. Run it from the Actions tab, or add a `push` trigger. |
 | `CLAUDE.md` | Tells Code Review and PR Steward what the check does. |
 | `.claude/approvals.yml` | The Claude Approvals starter policy, in observe mode. |
 | `demo/reserve-cart-in-one-call.patch` | A change that passes review and fails the check. |
